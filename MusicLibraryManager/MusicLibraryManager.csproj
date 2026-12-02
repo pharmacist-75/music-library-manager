@@ -48,4 +48,8 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  
+  <ItemGroup>
+    <ProjectReference Include="..\MusicLibraryManager.Core\MusicLibraryManager.Core.csproj" />
+  </ItemGroup>
 </Project>
