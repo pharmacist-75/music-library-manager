@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace MusicLibraryManager.Core.Services.Discogs;
 
-internal sealed class DiscogsCandidateSearch
+internal sealed partial class DiscogsCandidateSearch
 {
     private const int MaxArtistPages = 5;
     private const int MaxArtistMasters = 120;
