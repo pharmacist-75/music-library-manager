@@ -16,6 +16,7 @@
   
   <ItemGroup>
     <PackageReference Include="IdSharp.Tagging" Version="2.0.3" />
+    <PackageReference Include="NAudio" Version="3.3.0" />
   </ItemGroup>
   
   <ItemGroup>
@@ -42,7 +43,11 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
-  
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MusicLibraryManager.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

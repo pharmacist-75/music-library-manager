@@ -7,8 +7,10 @@
   </PropertyGroup>
   
   <ItemGroup>
+    <InternalsVisibleTo Include="MusicLibraryManager" />
     <InternalsVisibleTo Include="MusicLibraryManager.Core.Tests" />
-  </ItemGroup>
+    <InternalsVisibleTo Include="MusicLibraryManager.Tests" />
+  </ItemGroup>  
   
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
