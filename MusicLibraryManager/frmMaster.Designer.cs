@@ -40,6 +40,7 @@ public partial class frmMaster
         cmdShowUnclear = new Button();
         cmdBrowseMusicLibraryFolder = new Button();
         includeSubFoldersCheckBox = new CheckBox();
+        btnAnalyzeDiscogs = new Button();
         ((ISupportInitialize)dgvSongs).BeginInit();
         SuspendLayout();
         // 
@@ -202,11 +203,22 @@ public partial class frmMaster
         includeSubFoldersCheckBox.UseVisualStyleBackColor = true;
         includeSubFoldersCheckBox.CheckedChanged += includeSubFoldersCheckBox_CheckedChanged;
         // 
+        // btnAnalyzeDiscogs
+        // 
+        btnAnalyzeDiscogs.Location = new Point(1144, 31);
+        btnAnalyzeDiscogs.Name = "btnAnalyzeDiscogs";
+        btnAnalyzeDiscogs.Size = new Size(136, 23);
+        btnAnalyzeDiscogs.TabIndex = 16;
+        btnAnalyzeDiscogs.Text = "Analyze with Discogs";
+        btnAnalyzeDiscogs.UseVisualStyleBackColor = true;
+        btnAnalyzeDiscogs.Click += btnAnalyzeDiscogs_Click;
+        // 
         // frmMaster
         // 
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new Size(1304, 452);
+        Controls.Add(btnAnalyzeDiscogs);
         Controls.Add(includeSubFoldersCheckBox);
         Controls.Add(cmdBrowseMusicLibraryFolder);
         Controls.Add(cmdShowUnclear);
@@ -249,4 +261,5 @@ public partial class frmMaster
     internal System.Windows.Forms.Label labFilter;
     internal System.Windows.Forms.Button cmdShowUnclear;
     private CheckBox includeSubFoldersCheckBox;
+    private Button btnAnalyzeDiscogs;
 }
