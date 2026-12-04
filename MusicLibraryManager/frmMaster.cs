@@ -1,10 +1,17 @@
-﻿using MusicLibraryManager.Models;
+﻿using MusicLibraryManager;
+using MusicLibraryManager.Core.Models.Discogs;
+using MusicLibraryManager.Core.Services;
+using MusicLibraryManager.Core.Services.Discogs;
+using MusicLibraryManager.Models;
 using MusicLibraryManager.Services;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -407,5 +414,58 @@ public partial class frmMaster : Form
     {
         _settings.IncludeSubfolders = ((CheckBox)sender).Checked;
         SaveSettings();
+    }
+
+    private async void btnAnalyzeDiscogs_Click(object sender, EventArgs e)
+    {
+        btnAnalyzeDiscogs.Enabled = false;
+
+        try
+        {
+            string token = Environment.GetEnvironmentVariable("DISCOGS_TOKEN") ?? "";
+
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                MessageBox.Show("DISCOGS_TOKEN is not configured.");
+                return;
+            }
+
+            string folder = txtMusicLibraryFolder.Text;
+
+            DiscogsTrackPreparationService preparationService = new();
+            IReadOnlyList<Track> tracks = preparationService.Scan(folder, includeSubFoldersCheckBox.Checked);
+
+            if (tracks.Count == 0)
+            {
+                MessageBox.Show("No tracks found.");
+                return;
+            }
+
+            using HttpClient httpClient = new();
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("MusicLibraryManager/1.0");
+            httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            using DiscogsApiClient apiClient = new(httpClient, token);
+
+            string cachePath = Path.Combine(AppContext.BaseDirectory, "discogs-cache.sqlite");
+            using DiscogsCacheService cache = new(cachePath);
+
+            DiscogsCachedClient cachedClient = new(apiClient, cache);
+            DiscogsCandidateSearch candidateSearch = new(cachedClient);
+            DiscogsAnalysisService analysisService = new(candidateSearch);
+
+            IReadOnlyList<DiscogsAnalysisResult> results = await analysisService.AnalyzeAsync(tracks);
+
+            using DiscogsResultsForm form = new(results);
+            form.ShowDialog(this);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, "Discogs Analysis", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            btnAnalyzeDiscogs.Enabled = true;
+        }
     }
 }
