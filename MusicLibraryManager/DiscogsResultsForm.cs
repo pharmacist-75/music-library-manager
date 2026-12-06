@@ -22,7 +22,7 @@ internal sealed partial class DiscogsResultsForm : Form
         InitializeForm();
         InitializeLayout();
         InitializeGrid();
-        InitializeExportButton();
+        InitializeButtons();
     }
 
     private void InitializeForm()
@@ -64,16 +64,41 @@ internal sealed partial class DiscogsResultsForm : Form
         _layout.Controls.Add(_grid, 0, 1);
     }
 
-    private void InitializeExportButton()
+    private void InitializeButtons()
     {
+        FlowLayoutPanel buttons = new()
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false
+        };
+
         Button exportButton = new()
         {
             Text = "Export TSV",
-            Dock = DockStyle.Fill
+            Width = 150,
+            Height = 32
         };
 
         exportButton.Click += ExportButton_Click;
-        _layout.Controls.Add(exportButton, 0, 0);
+
+        Button applyButton = new()
+        {
+            Text = "Apply Metadata...",
+            Width = 180,
+            Height = 32
+        };
+
+        applyButton.Click += (_, _) =>
+        {
+            using DiscogsMetadataApplyForm form = new(_results);
+            form.ShowDialog(this);
+        };
+
+        buttons.Controls.Add(exportButton);
+        buttons.Controls.Add(applyButton);
+
+        _layout.Controls.Add(buttons, 0, 0);
     }
 
     private void ExportButton_Click(object? sender, EventArgs e)
