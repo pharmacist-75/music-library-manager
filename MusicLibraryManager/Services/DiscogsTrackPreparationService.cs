@@ -13,7 +13,6 @@ namespace MusicLibraryManager.Services;
 #nullable enable
 internal sealed class DiscogsTrackPreparationService
 {
-    private readonly Func<string, (string Artist, string Title)> _parseFilename;
     private readonly Func<string, MusicMetadata> _loadMetadata;
     private readonly Func<string, int> _readDurationSeconds;
 
