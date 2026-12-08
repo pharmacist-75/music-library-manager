@@ -18,24 +18,26 @@ internal sealed class DiscogsMetadataApplyForm : Form
 {
     private readonly DataGridView _grid = new();
     private readonly BindingList<DiscogsMetadataChange> _changes;
+    private readonly bool _manualReview;
 
-    public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results)
+    public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results, bool manualReview = false)
     {
-        Text = "Apply Discogs Metadata";
+        Text = manualReview ? "Edit REVIEW Metadata" : "Apply Discogs Metadata";
+        _manualReview = manualReview;
         Width = 1500;
         Height = 750;
         StartPosition = FormStartPosition.CenterParent;
 
-        _changes = new BindingList<DiscogsMetadataChange>(CreateChanges(results));
+        _changes = new BindingList<DiscogsMetadataChange>(CreateChanges(results, manualReview));
 
         InitializeLayout();
     }
 
-    private static List<DiscogsMetadataChange> CreateChanges(IReadOnlyList<DiscogsAnalysisResult> results)
+    private static List<DiscogsMetadataChange> CreateChanges(IReadOnlyList<DiscogsAnalysisResult> results, bool manualReview)
     {
         List<DiscogsMetadataChange> changes = [];
 
-        foreach (DiscogsAnalysisResult result in results.Where(item => item.Choice.Status == "TRACKLIST_VERIFIED"))
+        foreach (DiscogsAnalysisResult result in results.Where(item => item.Choice.Status == (manualReview ? "REVIEW" : "TRACKLIST_VERIFIED")))
         {
             AlbumChoice choice = result.Choice;
             string filePath = choice.Track.FilePath;
@@ -47,7 +49,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
             MusicMetadata metadata = MusicMetadataService.LoadMetadata(filePath);
 
-            Edition? selectedEdition = result.Candidates.FirstOrDefault(edition => choice.ReleaseId > 0 && edition.Id == choice.ReleaseId);
+            Edition? selectedEdition = manualReview ? null : result.Candidates.FirstOrDefault(edition => choice.ReleaseId > 0 && edition.Id == choice.ReleaseId);
 
             (int? trackNumber, int? discNumber) = DiscogsTrackPositionParser.Parse(selectedEdition?.Position);
 
@@ -63,20 +65,20 @@ internal sealed class DiscogsMetadataApplyForm : Form
             string oldYear = metadata.Year ?? "";
 
             string newArtist = oldArtist;
-            string newTitle = string.IsNullOrWhiteSpace(choice.SuggestedTitle) ? oldTitle : choice.SuggestedTitle;
-            string newAlbum = string.IsNullOrWhiteSpace(choice.Album) ? oldAlbum : choice.Album;
-            string newYear = choice.AlbumYear > 0 ? choice.AlbumYear.ToString() : oldYear;
+            string newTitle = manualReview || string.IsNullOrWhiteSpace(choice.SuggestedTitle) ? oldTitle : choice.SuggestedTitle;
+            string newAlbum = manualReview || string.IsNullOrWhiteSpace(choice.Album) ? oldAlbum : choice.Album;
+            string newYear = !manualReview && choice.AlbumYear > 0 ? choice.AlbumYear.ToString() : oldYear;
 
             bool changed = oldArtist != newArtist || oldTitle != newTitle || oldAlbum != newAlbum || oldYear != newYear || oldTrackNumber != newTrackNumber || oldDiscNumber != newDiscNumber;
 
-            if (!changed)
+            if (!manualReview && !changed)
             {
                 continue;
             }
 
             changes.Add(new DiscogsMetadataChange
             {
-                Apply = true,
+                Apply = !manualReview,
                 FilePath = filePath,
                 OldArtist = oldArtist,
                 NewArtist = newArtist,
@@ -150,6 +152,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
         Controls.Add(layout);
 
         _grid.CellFormatting += Grid_CellFormatting;
+        _grid.CellValueChanged += Grid_CellValueChanged;
     }
 
     private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
@@ -184,6 +187,27 @@ internal sealed class DiscogsMetadataApplyForm : Form
         e.CellStyle.BackColor = differs ? Color.FromArgb(220, 245, 220) : _grid.DefaultCellStyle.BackColor;
     }
 
+    private static bool HasChanges(DiscogsMetadataChange change)
+    {
+        return change.OldArtist != change.NewArtist || change.OldTitle != change.NewTitle ||
+            change.OldAlbum != change.NewAlbum || change.OldYear != change.NewYear ||
+            change.OldTrackNumber != change.NewTrackNumber || change.OldDiscNumber != change.NewDiscNumber;
+    }
+
+    private void Grid_CellValueChanged(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (!_manualReview || e.RowIndex < 0 ||
+            _grid.Columns[e.ColumnIndex].Name is not ("NewArtist" or "NewTitle" or "NewAlbum" or
+                "NewYear" or "NewTrackNumber" or "NewDiscNumber") ||
+            _grid.Rows[e.RowIndex].DataBoundItem is not DiscogsMetadataChange change)
+        {
+            return;
+        }
+
+        change.Apply = HasChanges(change);
+        _grid.InvalidateRow(e.RowIndex);
+    }
+
     private void AddColumn(string property, string header, bool editable, bool checkBox = false)
     {
         DataGridViewColumn column = checkBox ? new DataGridViewCheckBoxColumn() : new DataGridViewTextBoxColumn();
@@ -200,7 +224,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
     {
         _grid.EndEdit();
 
-        List<DiscogsMetadataChange> selected = _changes.Where(change => change.Apply).ToList();
+        List<DiscogsMetadataChange> selected = _changes.Where(change => change.Apply && HasChanges(change)).ToList();
 
         if (selected.Count == 0)
         {

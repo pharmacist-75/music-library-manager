@@ -95,8 +95,35 @@ internal sealed partial class DiscogsResultsForm : Form
             form.ShowDialog(this);
         };
 
+        Button editReviewButton = new()
+        {
+            Text = "Edit REVIEW...",
+            Width = 180,
+            Height = 32
+        };
+
+        editReviewButton.Click += (_, _) =>
+        {
+            List<DiscogsAnalysisResult> selected = _grid.SelectedRows.Cast<DataGridViewRow>()
+                .Select(row => row.DataBoundItem)
+                .OfType<DiscogsResultRow>()
+                .Where(row => row.Analysis.Choice.Status == "REVIEW")
+                .Select(row => row.Analysis)
+                .ToList();
+
+            if (selected.Count == 0)
+            {
+                MessageBox.Show(this, "Select one or more REVIEW rows first.");
+                return;
+            }
+
+            using DiscogsMetadataApplyForm form = new(selected, manualReview: true);
+            form.ShowDialog(this);
+        };
+
         buttons.Controls.Add(exportButton);
         buttons.Controls.Add(applyButton);
+        buttons.Controls.Add(editReviewButton);
 
         _layout.Controls.Add(buttons, 0, 0);
     }
