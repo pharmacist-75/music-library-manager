@@ -95,35 +95,35 @@ internal sealed partial class DiscogsResultsForm : Form
             form.ShowDialog(this);
         };
 
-        Button editReviewButton = new()
+        Button editSelectedButton = new()
         {
-            Text = "Edit REVIEW...",
+            Text = "Edit Selected...",
             Width = 180,
             Height = 32
         };
 
-        editReviewButton.Click += (_, _) =>
+        editSelectedButton.Click += (_, _) =>
         {
             List<DiscogsAnalysisResult> selected = _grid.SelectedRows.Cast<DataGridViewRow>()
                 .Select(row => row.DataBoundItem)
                 .OfType<DiscogsResultRow>()
-                .Where(row => row.Analysis.Choice.Status == "REVIEW")
+                .Where(row => row.Analysis.Choice.Status is "REVIEW" or "UNRESOLVED")
                 .Select(row => row.Analysis)
                 .ToList();
 
             if (selected.Count == 0)
             {
-                MessageBox.Show(this, "Select one or more REVIEW rows first.");
+                MessageBox.Show(this, "Select one or more REVIEW or UNRESOLVED rows first.");
                 return;
             }
 
-            using DiscogsMetadataApplyForm form = new(selected, manualReview: true);
+            using DiscogsMetadataApplyForm form = new(selected, manualEdit: true);
             form.ShowDialog(this);
         };
 
         buttons.Controls.Add(exportButton);
         buttons.Controls.Add(applyButton);
-        buttons.Controls.Add(editReviewButton);
+        buttons.Controls.Add(editSelectedButton);
 
         _layout.Controls.Add(buttons, 0, 0);
     }
