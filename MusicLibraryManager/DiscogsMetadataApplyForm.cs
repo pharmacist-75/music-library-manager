@@ -18,26 +18,26 @@ internal sealed class DiscogsMetadataApplyForm : Form
 {
     private readonly DataGridView _grid = new();
     private readonly BindingList<DiscogsMetadataChange> _changes;
-    private readonly bool _manualReview;
+    private readonly bool _manualEdit;
 
-    public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results, bool manualReview = false)
+    public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results, bool manualEdit = false)
     {
-        Text = manualReview ? "Edit REVIEW Metadata" : "Apply Discogs Metadata";
-        _manualReview = manualReview;
+        Text = manualEdit ? "Edit Selected Metadata" : "Apply Discogs Metadata";
+        _manualEdit = manualEdit;
         Width = 1500;
         Height = 750;
         StartPosition = FormStartPosition.CenterParent;
 
-        _changes = new BindingList<DiscogsMetadataChange>(CreateChanges(results, manualReview));
+        _changes = new BindingList<DiscogsMetadataChange>(CreateChanges(results, manualEdit));
 
         InitializeLayout();
     }
 
-    private static List<DiscogsMetadataChange> CreateChanges(IReadOnlyList<DiscogsAnalysisResult> results, bool manualReview)
+    private static List<DiscogsMetadataChange> CreateChanges(IReadOnlyList<DiscogsAnalysisResult> results, bool manualEdit)
     {
         List<DiscogsMetadataChange> changes = [];
 
-        foreach (DiscogsAnalysisResult result in results.Where(item => item.Choice.Status == (manualReview ? "REVIEW" : "TRACKLIST_VERIFIED")))
+        foreach (DiscogsAnalysisResult result in results.Where(item => (manualEdit ? item.Choice.Status is "REVIEW" or "UNRESOLVED" : item.Choice.Status == "TRACKLIST_VERIFIED")))
         {
             AlbumChoice choice = result.Choice;
             string filePath = choice.Track.FilePath;
@@ -49,7 +49,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
             MusicMetadata metadata = MusicMetadataService.LoadMetadata(filePath);
 
-            Edition? selectedEdition = manualReview ? null : result.Candidates.FirstOrDefault(edition => choice.ReleaseId > 0 && edition.Id == choice.ReleaseId);
+            Edition? selectedEdition = manualEdit ? null : result.Candidates.FirstOrDefault(edition => choice.ReleaseId > 0 && edition.Id == choice.ReleaseId);
 
             (int? trackNumber, int? discNumber) = DiscogsTrackPositionParser.Parse(selectedEdition?.Position);
 
@@ -65,20 +65,20 @@ internal sealed class DiscogsMetadataApplyForm : Form
             string oldYear = metadata.Year ?? "";
 
             string newArtist = oldArtist;
-            string newTitle = manualReview || string.IsNullOrWhiteSpace(choice.SuggestedTitle) ? oldTitle : choice.SuggestedTitle;
-            string newAlbum = manualReview || string.IsNullOrWhiteSpace(choice.Album) ? oldAlbum : choice.Album;
-            string newYear = !manualReview && choice.AlbumYear > 0 ? choice.AlbumYear.ToString() : oldYear;
+            string newTitle = manualEdit || string.IsNullOrWhiteSpace(choice.SuggestedTitle) ? oldTitle : choice.SuggestedTitle;
+            string newAlbum = manualEdit || string.IsNullOrWhiteSpace(choice.Album) ? oldAlbum : choice.Album;
+            string newYear = !manualEdit && choice.AlbumYear > 0 ? choice.AlbumYear.ToString() : oldYear;
 
             bool changed = oldArtist != newArtist || oldTitle != newTitle || oldAlbum != newAlbum || oldYear != newYear || oldTrackNumber != newTrackNumber || oldDiscNumber != newDiscNumber;
 
-            if (!manualReview && !changed)
+            if (!manualEdit && !changed)
             {
                 continue;
             }
 
             changes.Add(new DiscogsMetadataChange
             {
-                Apply = !manualReview,
+                Apply = !manualEdit,
                 FilePath = filePath,
                 OldArtist = oldArtist,
                 NewArtist = newArtist,
@@ -196,7 +196,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
     private void Grid_CellValueChanged(object? sender, DataGridViewCellEventArgs e)
     {
-        if (!_manualReview || e.RowIndex < 0 ||
+        if (!_manualEdit || e.RowIndex < 0 ||
             _grid.Columns[e.ColumnIndex].Name is not ("NewArtist" or "NewTitle" or "NewAlbum" or
                 "NewYear" or "NewTrackNumber" or "NewDiscNumber") ||
             _grid.Rows[e.RowIndex].DataBoundItem is not DiscogsMetadataChange change)
