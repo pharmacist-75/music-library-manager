@@ -19,11 +19,13 @@ internal sealed class DiscogsMetadataApplyForm : Form
     private readonly DataGridView _grid = new();
     private readonly BindingList<DiscogsMetadataChange> _changes;
     private readonly bool _manualEdit;
+    private readonly Dictionary<string, DiscogsAnalysisResult> _resultsByFile;
 
     public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results, bool manualEdit = false)
     {
         Text = manualEdit ? "Edit Selected Metadata" : "Apply Discogs Metadata";
         _manualEdit = manualEdit;
+        _resultsByFile = results.GroupBy(result => result.Choice.Track.FilePath, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         Width = 1500;
         Height = 750;
         StartPosition = FormStartPosition.CenterParent;
@@ -144,7 +146,28 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
         applyButton.Click += ApplyButton_Click;
 
-        Panel footer = new() { Dock = DockStyle.Fill };
+        FlowLayoutPanel footer = new()
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false
+        };
+
+        if (_manualEdit)
+        {
+            Button candidateButton = new()
+            {
+                Text = "Use Discogs Candidate...",
+                Width = 210,
+                Height = 32
+            };
+
+            candidateButton.Click += CandidateButton_Click;
+            footer.Controls.Add(candidateButton);
+        }
+
+        applyButton.Dock = DockStyle.None;
+        applyButton.Height = 32;
         footer.Controls.Add(applyButton);
 
         layout.Controls.Add(_grid, 0, 0);
@@ -218,6 +241,70 @@ internal sealed class DiscogsMetadataApplyForm : Form
         column.ReadOnly = !editable;
 
         _grid.Columns.Add(column);
+    }
+
+    private void CandidateButton_Click(object? sender, EventArgs e)
+    {
+        _grid.EndEdit();
+
+        List<DiscogsMetadataChange> selected = _grid.SelectedRows.Cast<DataGridViewRow>()
+            .Select(row => row.DataBoundItem)
+            .OfType<DiscogsMetadataChange>()
+            .Distinct()
+            .ToList();
+
+        if (selected.Count != 1)
+        {
+            MessageBox.Show(this, "Select exactly one track before choosing a Discogs candidate.");
+            return;
+        }
+
+        DiscogsMetadataChange change = selected[0];
+
+        if (!_resultsByFile.TryGetValue(change.FilePath, out DiscogsAnalysisResult? result) || result.Candidates.Count == 0)
+        {
+            MessageBox.Show(this, "No Discogs candidates are available for this track.");
+            return;
+        }
+
+        using DiscogsCandidateSelectionForm dialog = new(result.Candidates);
+
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedEdition is not Edition edition)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(edition.TrackTitle))
+        {
+            change.NewTitle = edition.TrackTitle;
+        }
+
+        if (!string.IsNullOrWhiteSpace(edition.Album))
+        {
+            change.NewAlbum = edition.Album;
+        }
+
+        if (edition.Year > 0)
+        {
+            change.NewYear = edition.Year.ToString();
+        }
+
+        (int? track, int? disc) = DiscogsTrackPositionParser.Parse(edition.Position);
+
+        if (track.HasValue)
+        {
+            change.NewTrackNumber = track.Value.ToString();
+        }
+
+        if (disc.HasValue)
+        {
+            change.NewDiscNumber = disc.Value.ToString();
+        }
+
+        change.Apply = HasChanges(change);
+        int index = _changes.IndexOf(change);
+        _changes.ResetBindings();
+        _grid.InvalidateRow(index);
     }
 
     private void ApplyButton_Click(object? sender, EventArgs e)
