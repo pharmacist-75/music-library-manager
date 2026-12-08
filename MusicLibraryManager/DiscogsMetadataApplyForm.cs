@@ -20,12 +20,14 @@ internal sealed class DiscogsMetadataApplyForm : Form
     private readonly BindingList<DiscogsMetadataChange> _changes;
     private readonly bool _manualEdit;
     private readonly Dictionary<string, DiscogsAnalysisResult> _resultsByFile;
+    private readonly Dictionary<string, string> _generatedFileNames = new(StringComparer.OrdinalIgnoreCase);
 
     public DiscogsMetadataApplyForm(IReadOnlyList<DiscogsAnalysisResult> results, bool manualEdit = false)
     {
         Text = manualEdit ? "Edit Selected Metadata" : "Apply Discogs Metadata";
         _manualEdit = manualEdit;
-        _resultsByFile = results.GroupBy(result => result.Choice.Track.FilePath, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        _resultsByFile = results.GroupBy(result => result.Choice.Track.FilePath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         Width = 1500;
         Height = 750;
         StartPosition = FormStartPosition.CenterParent;
@@ -33,6 +35,10 @@ internal sealed class DiscogsMetadataApplyForm : Form
         _changes = new BindingList<DiscogsMetadataChange>(CreateChanges(results, manualEdit));
 
         InitializeLayout();
+        foreach (DiscogsMetadataChange change in _changes)
+        {
+            _generatedFileNames[change.FilePath] = change.NewFileName;
+        }
     }
 
     private static List<DiscogsMetadataChange> CreateChanges(IReadOnlyList<DiscogsAnalysisResult> results, bool manualEdit)
@@ -71,7 +77,12 @@ internal sealed class DiscogsMetadataApplyForm : Form
             string newAlbum = manualEdit || string.IsNullOrWhiteSpace(choice.Album) ? oldAlbum : choice.Album;
             string newYear = !manualEdit && choice.AlbumYear > 0 ? choice.AlbumYear.ToString() : oldYear;
 
-            bool changed = oldArtist != newArtist || oldTitle != newTitle || oldAlbum != newAlbum || oldYear != newYear || oldTrackNumber != newTrackNumber || oldDiscNumber != newDiscNumber;
+            string oldFileName = Path.GetFileName(filePath);
+            string newFileName = oldArtist != newArtist || oldTitle != newTitle
+                ? Mp3FileNameService.Suggest(newArtist, newTitle, oldFileName)
+                : oldFileName;
+
+            bool changed = oldFileName != newFileName || oldArtist != newArtist || oldTitle != newTitle || oldAlbum != newAlbum || oldYear != newYear || oldTrackNumber != newTrackNumber || oldDiscNumber != newDiscNumber;
 
             if (!manualEdit && !changed)
             {
@@ -82,6 +93,8 @@ internal sealed class DiscogsMetadataApplyForm : Form
             {
                 Apply = !manualEdit,
                 FilePath = filePath,
+                OldFileName = oldFileName,
+                NewFileName = newFileName,
                 OldArtist = oldArtist,
                 NewArtist = newArtist,
                 OldTitle = oldTitle,
@@ -122,6 +135,8 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
         AddColumn("Apply", "Apply", true, true);
         AddColumn("FilePath", "File", false);
+        AddColumn("OldFileName", "Current Filename", false);
+        AddColumn("NewFileName", "New Filename", true);
         AddColumn("OldArtist", "Current Artist", false);
         AddColumn("NewArtist", "New Artist", true);
         AddColumn("OldTitle", "Current Title", false);
@@ -195,6 +210,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
             "NewYear" => change.OldYear,
             "NewTrackNumber" => change.OldTrackNumber,
             "NewDiscNumber" => change.OldDiscNumber,
+            "NewFileName" => change.OldFileName,
             _ => null
         };
 
@@ -214,21 +230,47 @@ internal sealed class DiscogsMetadataApplyForm : Form
     {
         return change.OldArtist != change.NewArtist || change.OldTitle != change.NewTitle ||
             change.OldAlbum != change.NewAlbum || change.OldYear != change.NewYear ||
-            change.OldTrackNumber != change.NewTrackNumber || change.OldDiscNumber != change.NewDiscNumber;
+            change.OldTrackNumber != change.NewTrackNumber || change.OldDiscNumber != change.NewDiscNumber ||
+            change.OldFileName != change.NewFileName;
     }
 
     private void Grid_CellValueChanged(object? sender, DataGridViewCellEventArgs e)
     {
-        if (!_manualEdit || e.RowIndex < 0 ||
-            _grid.Columns[e.ColumnIndex].Name is not ("NewArtist" or "NewTitle" or "NewAlbum" or
-                "NewYear" or "NewTrackNumber" or "NewDiscNumber") ||
-            _grid.Rows[e.RowIndex].DataBoundItem is not DiscogsMetadataChange change)
+        if (e.RowIndex < 0 || _grid.Rows[e.RowIndex].DataBoundItem is not DiscogsMetadataChange change)
         {
             return;
         }
 
-        change.Apply = HasChanges(change);
-        _grid.InvalidateRow(e.RowIndex);
+        string column = _grid.Columns[e.ColumnIndex].Name;
+        if (column is "NewArtist" or "NewTitle")
+        {
+            RefreshSuggestedFileName(change);
+        }
+
+        if (column is "NewArtist" or "NewTitle" or "NewFileName" or "NewAlbum" or
+            "NewYear" or "NewTrackNumber" or "NewDiscNumber")
+        {
+            if (_manualEdit)
+            {
+                change.Apply = HasChanges(change);
+            }
+
+            _grid.InvalidateRow(e.RowIndex);
+        }
+    }
+
+    private void RefreshSuggestedFileName(DiscogsMetadataChange change)
+    {
+        _generatedFileNames.TryGetValue(change.FilePath, out string? previousSuggestion);
+        string nextSuggestion = Mp3FileNameService.Suggest(change.NewArtist, change.NewTitle, change.OldFileName);
+
+        if (change.NewFileName == change.OldFileName || change.NewFileName == previousSuggestion)
+        {
+            change.NewFileName = nextSuggestion;
+        }
+
+        _generatedFileNames[change.FilePath] = nextSuggestion;
+        _changes.ResetBindings();
     }
 
     private void AddColumn(string property, string header, bool editable, bool checkBox = false)
@@ -261,7 +303,8 @@ internal sealed class DiscogsMetadataApplyForm : Form
 
         DiscogsMetadataChange change = selected[0];
 
-        if (!_resultsByFile.TryGetValue(change.FilePath, out DiscogsAnalysisResult? result) || result.Candidates.Count == 0)
+        if (!_resultsByFile.TryGetValue(change.FilePath, out DiscogsAnalysisResult? result) ||
+            result.Candidates.Count == 0)
         {
             MessageBox.Show(this, "No Discogs candidates are available for this track.");
             return;
@@ -301,6 +344,7 @@ internal sealed class DiscogsMetadataApplyForm : Form
             change.NewDiscNumber = disc.Value.ToString();
         }
 
+        RefreshSuggestedFileName(change);
         change.Apply = HasChanges(change);
         int index = _changes.IndexOf(change);
         _changes.ResetBindings();
@@ -343,33 +387,88 @@ internal sealed class DiscogsMetadataApplyForm : Form
         int succeeded = 0;
         List<string> errors = [];
 
+        // Validate every destination before modifying any file.
+        HashSet<string> targets = new(StringComparer.OrdinalIgnoreCase);
         foreach (DiscogsMetadataChange change in selected)
         {
+            try
+            {
+                string target = Mp3FileNameService.ResolveTarget(change.FilePath, change.NewFileName);
+                if (!File.Exists(change.FilePath) ||
+                    (!string.Equals(target, change.FilePath, StringComparison.Ordinal) && File.Exists(target)) ||
+                    !targets.Add(target))
+                {
+                    throw new IOException($"Missing source or occupied destination: {target}");
+                }
+            }
+            catch (Exception exception)
+            {
+                errors.Add($"{Path.GetFileName(change.FilePath)}: {exception.Message}");
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this, string.Join("\n", errors.Take(10)), "Filename validation failed",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        foreach (DiscogsMetadataChange change in selected)
+        {
+            string originalPath = change.FilePath;
+            string targetPath = Mp3FileNameService.ResolveTarget(originalPath, change.NewFileName);
             string backupPath = Path.Combine(backupDirectory, $"{Guid.NewGuid():N}.mp3");
+            bool backedUp = false;
 
             try
             {
-                File.Copy(change.FilePath, backupPath);
+                // Record the recovery path before changing the source.
+                File.Copy(originalPath, backupPath);
+                backedUp = true;
+                manifest.Add(new { Original = originalPath, Target = targetPath, Backup = backupPath });
+                File.WriteAllText(Path.Combine(backupDirectory, "manifest.json"),
+                    JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
-                manifest.Add(new { Original = change.FilePath, Backup = backupPath });
-                File.WriteAllText(Path.Combine(backupDirectory, "manifest.json"), JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
-
-                MusicMetadata metadata = MusicMetadataService.LoadMetadata(change.FilePath);
+                MusicMetadata metadata = MusicMetadataService.LoadMetadata(originalPath);
                 metadata.Artist = change.NewArtist;
                 metadata.Title = change.NewTitle;
                 metadata.Album = change.NewAlbum;
                 metadata.Year = change.NewYear;
                 metadata.TrackNumber = change.NewTrackNumber;
                 metadata.DiscNumber = change.NewDiscNumber;
+                MusicMetadataService.UpdateMetadata(metadata, originalPath);
 
-                MusicMetadataService.UpdateMetadata(metadata, change.FilePath);
+                if (!string.Equals(originalPath, targetPath, StringComparison.Ordinal))
+                {
+                    File.Move(originalPath, targetPath);
+                }
 
                 _changes.Remove(change);
                 succeeded++;
             }
             catch (Exception exception)
             {
-                errors.Add($"{Path.GetFileName(change.FilePath)}: {exception.Message}");
+                // Keep the original file recoverable even if writing or renaming failed.
+                string failure = exception.Message;
+                if (backedUp)
+                {
+                    try
+                    {
+                        if (File.Exists(targetPath) && !File.Exists(originalPath))
+                        {
+                            File.Move(targetPath, originalPath);
+                        }
+
+                        File.Copy(backupPath, originalPath, true);
+                    }
+                    catch (Exception restoreException)
+                    {
+                        failure += $"; automatic restore failed: {restoreException.Message}. Backup: {backupPath}";
+                    }
+                }
+
+                errors.Add($"{Path.GetFileName(originalPath)}: {failure}");
             }
         }
 
