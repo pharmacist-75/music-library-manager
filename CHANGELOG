@@ -1,5 +1,10 @@
 Unreleased
 
+1.4.0 - 2026-12-08
+
+PR7 Update documentation for Discogs integration
+PR6 Integrate Discogs metadata analysis and editing
+
 1.3.0 - 2026-11-24
 
 PR5 Extend music metadata management
